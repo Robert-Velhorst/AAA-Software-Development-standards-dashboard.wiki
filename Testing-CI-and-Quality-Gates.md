@@ -1,44 +1,25 @@
-# Testing, CI and Quality Gates
+# Testing, CI, and Quality Gates (4-Pillar)
 
-This page summarizes the verified test baseline recorded in `dev/TEST-RESULTS.md` alongside the comprehensive 4-Pillar CI/CD and quality-gate pipeline planned across `DIR-01`, `DIR-07`, `DIR-08`, `[EPIC-CI]`, `[EPIC-P1]`, and `[EPIC-P4]`.
+`AAA-Software-Development-standards-dashboard` enforces automated verification across all four engineering pillars (`Quality`, `Speed`, `Resource`, `Security`) on pull requests and `main` pushes (`f25970aec9f4`). Main branch modifications require PR reviews and passing required status checks via Repository Ruleset `29669827`.
 
-## Current Verified Test Baseline (`dev/TEST-RESULTS.md`)
+---
 
-At the latest audited revision (`3762c4972faf`, evidence recorded `2026-11-20`), `dev/TEST-RESULTS.md` confirms:
+## 1. Workflows & Immutable Action Pinning
 
-- **GitHub Actions History:** Zero workflow runs (`No CI`; `.github/workflows/` does not yet contain `ci.yml` or `container-publish.yml`).
-- **Executable Test Suites:** Zero executable test entry points exist in the repository (`0` LOC, `0%` code coverage, `0/21` 4-Pillar layers confirmed).
-- **Checks Passed Today:** Documentation-level verification only — relative links to tracked paths, Markdown checklist syntax in `dev/FEATURES.md`, and cross-references from `README.md`.
-- **Existing Automation:** `.github/dependabot.yml` is configured for weekly `github-actions` updates, and `.github/pull_request_template.md` enforces manual verification reporting on PRs.
+All GitHub Actions workflows pin third-party actions (`checkout`, `setup-node`, `setup-python`, `upload-artifact`, `docker/*`, `action-gh-release`) to immutable 40-character commit SHAs:
 
-## Planned Test Suites & Verification Commands (`DIR-01` – `DIR-08`)
+* [`ci.yml`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/blob/main/.github/workflows/ci.yml) (Latest `main` run [`49739503133`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/actions/runs/49739503133) — **Passed**)
+  * **Build, Typecheck, Lint & Unit/Integration Tests:** `npm ci`, `npm run build`, strict `tsc -b`, ESLint 9 + Stylelint, Knip dead-code analysis, `dependency-cruiser` layering checks, `node --test test/speed-hygiene.test.mjs`, Vitest (`>= 80%` threshold verified), Vite bundle budget (`<= 250 KB`), `check-licenses` (`691` packages), `check-notices`, `check-sanitization`, `check-doc-links`, `check-features-links`, `check-invariants`, `verify-test-results`, and `standardsctl check-repo --min-score 75`.
+  * **Playwright E2E, Axe WCAG 2.2 AA, SQLite Restore & Heap Soak:** Chromium Playwright desktop (`1440x900`) & mobile (`375x812`) flows + `@axe-core/playwright`, clean-room `0001_init.sql` integrity test, `ops/hetzner/scripts/host-profile.sh`, `scripts/verify-sqlite-restore.sh`, `bench:db` (`p95 <= 10 ms`), `soak:heap`, `profile:cpu`, and `grafana/k6` `perf/k6-smoke.js`.
+  * **Infra & Docs Quality:** `shellcheck`, `yamllint`, `hadolint`, `actionlint`, `markdownlint-cli2`, and `jscpd`.
+  * **Python Gate:** `ruff`, `mypy`, and `pytest --cov=scripts` (`3/3` tests covering `scripts/monthly_version_updater.py`, preserving the ADR-0001 boundary where runtime application code stays 100% Node.js/TypeScript).
+* [`security.yml`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/blob/main/.github/workflows/security.yml) (Latest `main` run [`49739503088`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/actions/runs/49739503088) — **Passed**)
+  * **SAST, SCA & Secret Hygiene:** `Gitleaks`, `TruffleHog`, `npm audit --omit=dev --audit-level=high`, `OSV-Scanner` (`0` CVEs across `package-lock.json`), `Trivy` filesystem vuln/misconfig scan, and `Semgrep` (`p/typescript --error`).
+  * **OWASP ZAP & Nuclei DAST (Synthetic Fastify + Caddy):** Boots containerized `aaa-server` (both demo and fail-closed `AAA_DEMO_MODE=false` instances) behind Caddy 2 proxy, verifies `/api/readyz`, strict security headers, `/metrics` Bearer auth (`401`/`200`), dotfile isolation (`404` on `/.git/config` and `/.env`), auth/CSRF rejection (`401`/`403`), and runs OWASP ZAP Baseline, OWASP ZAP OpenAPI (`3.0.3` scan target derived from `/api/v1/openapi.json` — `FAIL-NEW: 0`, `PASS: 120`), and `projectdiscovery/nuclei` (`0` high/critical findings).
+* [`container-publish.yml`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/blob/main/.github/workflows/container-publish.yml) (`main` [`49739503118`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/actions/runs/49739503118) & `v0.1.0` [`49739644915`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/actions/runs/49739644915) — **Passed**)
+  * Builds non-root (`UID 10001`) OCI image (~`90.6 MB`), runs `Trivy` CRITICAL container scan, `Dockle` CIS benchmark, `Syft` CycloneDX SBOM generation, runtime `--memory=256m` `/healthz` & `/api/readyz` verification, and pushes `ghcr.io/robert-velhorst/aaa-software-development-standards-dashboard` (`0.1.0`, `latest`, `sha-f25970a`).
+* [`release.yml`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/blob/main/.github/workflows/release.yml) (`v0.1.0` [`49739644829`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/actions/runs/49739644829) — **Passed**)
+  * Publishes GitHub Releases (`v0.1.0`) with attached `aaa-self-check.sarif` (`standardsctl check-repo --format sarif`) and verified `THIRD_PARTY_NOTICES.md`.
+* **CodeQL:** Latest `main` run [`49739501956`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/actions/runs/49739501956) — **Passed** (`0` new alerts introduced on hardening changes).
 
-Once the TypeScript monorepo (`packages/schema`, `apps/server`, `apps/web`) is scaffolded, quality gates execute exclusively against **100% synthetic fixtures (`example-org/*`)** and a local mock GitHub server:
-
-| Suite / Gate | Tooling & Target Scope | Acceptance Threshold |
-| --- | --- | --- |
-| **Unit & Contract Tests** | `Vitest` (`apps/server/tests/*`, `packages/schema`) | `>= 80%` statement coverage on scoring/ingestion core (`[CI-05]`); Zod schema validation; deterministic evaluator scores (`#85`) |
-| **Migration Roundtrip** | `0001_init.sql` clean-room test (`[P1-1.4]`) | Applies cleanly inside transaction on fresh SQLite WAL DB with foreign keys enabled |
-| **API & Collector Integration** | `Vitest` + local mock GitHub HTTP/GraphQL server | Verifies `ETag` `304`, rate-limit circuit breaker (`<= 150`), `403` `insufficient_scope`, `vercel.json` drift, `401`/`403` fail-closed auth & CSRF, `5/15m` login lockout, and `PortfolioSnapshotImportV1` `400`/`401` rejections |
-| **E2E & Accessibility** | `Playwright` + `@axe-core/playwright` (`apps/web/e2e/*`) | Runs in `AAA_ENV=synthetic` at `1440x900` & `375x812`; zero console errors; zero WCAG 2.2 AA critical/serious violations (`#10`, `#43`) |
-| **Bundle & Latency Gates** | `Vite` build + `perf.bench.ts` + `k6` + Lighthouse CI | Initial JS bundle `<= 250 KB` gzipped (`[CI-05]`); Gate 3 (`#11`) `p95 <= 10ms` SQLite read query over `100` repos × `180` snapshots (`18,000` rows); `<= 256 MB` RAM soak (`[P3-3.3]`) |
-
-## Planned 4-Pillar Self-Verification CI Pipeline
-
-Issues `#42`, `[EPIC-CI]`, `[EPIC-P1]`, `[EPIC-P4]`, and `docs/MASTER_PLAN.md` Section 5.5 define `.github/workflows/ci.yml` and `.github/workflows/container-publish.yml` structured around the 4-Pillar model:
-
-1. **Pillar 1 — Code Quality, Static Analysis & Docs Hygiene (`[EPIC-P1]`):**
-   - TypeScript workspaces: `eslint` (ESLint 9), `tsc --noEmit`, `prettier --check`, `stylelint`, `knip` (dead code), `jscpd`, `dependency-cruiser`.
-   - Config & Docs: `actionlint`, `hadolint`, `yamllint`, `shellcheck`, `typos`, `markdownlint`, `lychee`, SQL migration linter, and `dev/FEATURES.md` cross-reference CI gate (`[GAP-02]`).
-   - Stack boundary locks: zero `.go` files (`[P1-1.1]`) and zero Python source files (`[P1-1.3]`) unless explicitly revised in ADR-0001.
-2. **Pillar 2 — Performance & Load (`[EPIC-SPEED]`):**
-   - `perf.bench.ts` (`EXPLAIN QUERY PLAN` + sub-10ms verification), `k6` API load tests, `web-vitals` / Lighthouse CI, `source-map-explorer`, and OpenTelemetry/flamegraph profiling (`#98`–`#100`).
-3. **Pillar 3 — Resource & Observability (`[EPIC-RESOURCE]`):**
-   - Multi-stage Docker image size audit (`dive`), container `cgroup` `docker stats` (`<= 256 MB` RAM), Node 22 heap-snapshot leak soak harness, `/api/healthz` & `/metrics` smoke checks, and deterministic non-AI scoring lock (`[P3-3.5]`).
-4. **Pillar 4 — Security, Sanitization & Licenses (`[EPIC-P4]`):**
-   - `gitleaks` secret scan + automated `DIR-00` public-repo regex sanitization guard (`[FEAT-HYG-01]`).
-   - `Semgrep` SAST (SARIF reporting), `OSV-Scanner`, `npm audit --audit-level=high`, `Trivy` filesystem & OCI container scans, `Dockle` CIS benchmark, `Syft` CycloneDX/SPDX SBOM generation, `license-checker` Apache-2.0 compatibility gate, and OWASP ZAP / Nuclei DAST against synthetic Caddy + Fastify (`#113`–`#119`).
-
-## `local-ci` Parity & Evidence Discipline
-
-Per `CONTRIBUTING.md` and `dev/TEST-RESULTS.md`, contributors must list exact commands and results in pull requests using `.github/pull_request_template.md`, and `[CI-05]` (`#88`) enforces keeping `dev/TEST-RESULTS.md` synchronized with CI revision SHA evidence rather than assuming unverified passes.
+See [`dev/TEST-RESULTS.md`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/blob/main/dev/TEST-RESULTS.md) for per-revision CI run links and exact coverage/performance measurements.

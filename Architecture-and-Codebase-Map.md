@@ -1,104 +1,66 @@
 # Architecture and Codebase Map
 
-This page maps both the **14 existing checked-in files** in `AAA-Software-Development-standards-dashboard` and the **planned unified TypeScript monorepo architecture** specified in `docs/MASTER_PLAN.md` (Sections 5.1–5.3).
+`AAA-Software-Development-standards-dashboard` is structured as an npm workspaces TypeScript monorepo adhering strictly to [`docs/adr/0001-runtime-stack.md`](https://github.com/Robert-Velhorst/AAA-Software-Development-standards-dashboard/blob/main/docs/adr/0001-runtime-stack.md).
 
-## Current Checked-In Repository Map (`14` Files, `0` LOC)
+---
 
-Every file currently tracked on `main` belongs to governance, issue/PR scaffolding, or technical planning:
+## Technology Stack (`ADR-0001`)
 
-| Path | Status | Purpose |
+| Layer | Technology | Boundary / Purpose |
 | --- | --- | --- |
-| `README.md` | Existing | Entry point with locked `2026-11-25` Authoritative Direction summary and links to spec and dev logs |
-| `PROJECT_DIRECTION.md` | Existing | Locked product scope (`Apache-2.0`, 100% passive read-only, synthetic fixtures, Hetzner EU) |
-| `DEPLOYMENT_TARGET.md` | Existing | Binding Hetzner production target and permanent prohibition of Vercel/serverless hosting |
-| `LICENSE` | Existing | Canonical `Apache-2.0` open-source license |
-| `SECURITY.md` | Existing | Private vulnerability reporting policy (blocks public exploit/secret disclosure) |
-| `CONTRIBUTING.md` | Existing | Contributor guidelines enforcing synthetic examples and verification reporting |
-| `CODE_OF_CONDUCT.md` | Existing | Community conduct policy (personal contact email sanitized `2026-11-25`) |
-| `docs/MASTER_PLAN.md` | Existing | Canonical 723-line technical & feature specification (`2026-11-25` alignment) |
-| `dev/FEATURES.md` | Existing | Master capability checklist (`0` working, `0` partial, `50` planned, `9` excluded) |
-| `dev/TEST-RESULTS.md` | Existing | Verification evidence log (`3762c4972faf`: `No CI`, `0` executable test suites) |
-| `.github/dependabot.yml` | Existing | Weekly `github-actions` ecosystem update schedule (limit `10` open PRs) |
-| `.github/pull_request_template.md` | Existing | PR verification checklist (no secrets, security/migration review, docs updated) |
-| `.github/ISSUE_TEMPLATE/bug_report.yml` | Existing | Structured bug form warning against committing secrets or private production records |
-| `.github/ISSUE_TEMPLATE/feature_request.yml` | Existing | Structured feature request form aligned with passive compliance goals |
+| **Runtime** | Node.js `22` LTS (`22.24.0`) | No `.go` services (`check-invariants.mjs` enforces zero `.go` files) and zero LLM SDKs |
+| **Backend API** | Fastify `5` + Helmet + Cookie + Multipart + Static | Fail-closed auth, CSRF protection, SSE stream, OpenAPI 3.1.0, Prometheus `/metrics` |
+| **Persistence** | SQLite WAL (`better-sqlite3`) | Atomic migrations (`schema_migrations` SHA-256 verification), covering indexes, online `.backup` |
+| **Validation** | Zod `4` (`packages/schema`) | Runtime API schemas, YAML rules catalog, secret redaction, formula-safe CSV export |
+| **Frontend UI** | React `19` + Vite `6` + TypeScript strict | Single static SPA served by Fastify, `<= 250 KB` initial gzipped JS budget, WCAG 2.2 AA |
+| **Edge Proxy** | Caddy `2` (`caddy:2.9.1-alpine`) | Automatic TLS 1.3 + HTTP/3 QUIC, `zstd`/`gzip`, HSTS/CSP headers, `/metrics` isolation |
 
-## Planned Monorepo & Module Map (`DIR-01` – `DIR-08`)
+---
 
-Per `docs/MASTER_PLAN.md` Section 5.2, the target application is organized into three npm workspaces plus Hetzner operations templates (`[PLANNED]` until `DIR-01`+ lands):
+## Repository Structure
 
 ```text
-AAA-Software-Development-standards-dashboard/
-├── .github/workflows/
-│   ├── ci.yml                         # [PLANNED DIR-01] 4-Pillar verification CI
-│   └── container-publish.yml          # [PLANNED DIR-06] GHCR image build + Trivy scan
-├── docs/
-│   ├── MASTER_PLAN.md                 # [EXISTING] Canonical spec
-│   ├── HETZNER_DEPLOY.md              # [PLANNED DIR-06] Cutover, backup & rollback guide
-│   └── adr/0001-runtime-stack.md      # [PLANNED DIR-01] Ratified Node 22 + Fastify 5 + SQLite ADR
-├── packages/schema/                   # [PLANNED DIR-01] Shared Zod contracts & rule catalog
-│   ├── rules/default-rules.yaml       # Declarative rules (CI-001..RDM-001)
-│   └── src/
-│       ├── index.ts
-│       ├── standards.ts               # Rule, Evaluation & Score Zod schemas
-│       ├── snapshot.ts                # PortfolioSnapshotImportV1 contract
-│       └── fixtures/synthetic.ts      # Deterministic example-org/* demo data
-├── apps/server/                       # [PLANNED DIR-01..04] Fastify 5 API + SQLite + Collectors
-│   └── src/
-│       ├── index.ts                   # Entrypoint & fail-closed bootstrap
-│       ├── app.ts                     # Fastify builder, security headers & static UI serving
-│       ├── config/env.ts              # Strict Zod env parser (production vs synthetic)
-│       ├── config/targets.ts          # Runtime targets.yaml loader (outside git)
-│       ├── db/client.ts               # better-sqlite3 WAL connection + pragmas
-│       ├── db/migrate.ts              # Transactional SQL migration runner
-│       ├── db/migrations/0001_init.sql
-│       ├── auth/session.ts            # Argon2id/scrypt verify, HttpOnly cookies, CSRF
-│       ├── auth/middleware.ts         # Session & login rate-limit guards
-│       ├── github/client.ts           # ETag cache, SSRF allowlist & rate-limit circuit breaker
-│       ├── github/collectors/         # docs.ts, ci.ts, security.ts, deployment.ts, projectv2.ts
-│       ├── github/sync-runner.ts      # Bounded concurrency (default 3) & fault quarantine
-│       ├── engine/evaluator.ts        # Deterministic weighted scoring engine
-│       ├── imports/snapshot.ts        # 4-Pillar & worktree JSON snapshot importer
-│       ├── events/sse.ts              # [GATE 3 DIR-08] Live SSE event bus
-│       └── routes/                    # health, auth, dashboard, repos, sync, imports, standards
-├── apps/web/                          # [PLANNED DIR-05] React 19 + TypeScript + Vite SPA
-│   ├── src/
-│   │   ├── App.tsx
-│   │   ├── api/client.ts              # Typed fetch wrapper + CSRF + Gate 3 SWR
-│   │   ├── pages/                     # LoginPage, DashboardPage, RepoDetailPage, StandardsPage
-│   │   └── components/                # ComplianceBadge, PillarGrid, TrendSparkline, SyncBanner
-│   └── e2e/                           # [PLANNED DIR-07] Playwright + axe-core WCAG 2.2 AA
-└── ops/hetzner/                       # [PLANNED DIR-06]
-    ├── Dockerfile                     # Multi-stage non-root node:22-alpine (UID 10001)
-    ├── compose.hetzner.yml            # App + Caddy 2 isolated Docker bridge network
-    ├── Caddyfile                      # Automatic TLS, HTTP/3 QUIC, HSTS/CSP
-    ├── backup.sh                      # SQLite .backup + integrity_check + encryption
-    └── targets.example.yaml           # Synthetic inventory template
+.
+├── apps/
+│   ├── server/
+│   │   ├── src/
+│   │   │   ├── alerts/        # Alert rule evaluation, cooldown deduplication & SSRF-guarded webhooks
+│   │   │   ├── analytics/     # Policy editor, backup monitor, 3-way reconciler, weekly digest, topology DAG
+│   │   │   ├── auth/          # Argon2id / scrypt hashing, HttpOnly cookie sessions, CSRF & login lockout
+│   │   │   ├── config/        # Fail-closed env validation (env.ts) & targets.yaml loader (targets.ts)
+│   │   │   ├── db/            # better-sqlite3 WAL setup & versioned SHA-256 migrations (0001_init.sql)
+│   │   │   ├── eval/          # Deterministic standards evaluator (CI-001..RDM-001)
+│   │   │   ├── events/        # Bounded Server-Sent Events (SSE) hub
+│   │   │   ├── exports/       # RFC 4180 formula-safe CSV, JSON, Markdown & print packs
+│   │   │   ├── github/        # Read-only GET/GraphQL client, ETag 304 cache, SSRF host allowlist & collectors
+│   │   │   ├── imports/       # OOXML (.xlsx/.csv) parser & PortfolioSnapshotImportV1 ingestion
+│   │   │   ├── mcp/           # Scoped read-only Model Context Protocol JSON-RPC 2.0 endpoint (/mcp)
+│   │   │   ├── plugins/       # Helmet CSP, error redaction & fail-closed requireOperator middleware
+│   │   │   ├── routes/        # auth, health/readyz/metrics/openapi, portfolio, repo, sync, waivers, analytics
+│   │   │   ├── scripts/       # V8 heap-soak & CPU profiling harnesses
+│   │   │   ├── sync/          # Fault-quarantined batch sync orchestrator with OTel spans
+│   │   │   └── telemetry/     # Prometheus registry (prom-client), runtime self-telemetry & OpenTelemetry
+│   │   └── tests/             # Unit, integration (with mock GitHub HTTP/GraphQL server) & WAL benchmarks
+│   └── web/
+│       ├── e2e/               # Playwright E2E + @axe-core/playwright WCAG 2.2 AA specs
+│       ├── src/               # React 19 UI (DashboardPage, RepoDetailPage, StandardsPage, LoginPage, i18n)
+│       └── tests/             # Vitest component & localization unit specs
+├── packages/
+│   ├── schema/                # Shared Zod 4 schemas, default-rules.yaml, redaction & 25-repo synthetic generator
+│   └── cli/                   # aaa-cli & standardsctl CLIs + local repository scanner
+├── deploy/hetzner/            # Caddyfile.hetzner edge template validated by test/speed-hygiene.test.mjs
+├── ops/hetzner/               # Production non-root Dockerfile, compose.hetzner.yml, Caddyfile, backup.sh, systemd & Grafana/Prometheus
+├── docs/                      # MASTER_PLAN.md, ADR-0001, SPEED_STANDARDS_2026.md, HETZNER_DEPLOY.md, RELEASE_CHECKLIST.md & GitHub Pages
+├── perf/                      # k6 smoke/load test script (perf/k6-smoke.js)
+├── scripts/                   # Repo hygiene, license/notice generation, invariant & SQLite restore verification
+└── dev/                       # FEATURES.md (59 rows) & TEST-RESULTS.md
 ```
 
-*(Note: `docs/MASTER_PLAN.md` Section 5.1 allows `DIR-01` ADR-0001 to swap `apps/server/` to Go `chi` + `modernc.org/sqlite` only if the exact SQLite schema, HTTP/SSE contracts, and React/Playwright frontend are preserved; the primary baseline is `Node.js 22 + Fastify 5`.)*
+---
 
-## Data Architecture & SQLite WAL Schema (`0001_init.sql`)
+## Security & Privacy Invariants
 
-To keep Hetzner memory footprints at or below `256 MB` RAM with zero managed-database overhead, persistence uses embedded `SQLite 3` configured with `PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;`.
-
-The planned `0001_init.sql` schema defines **10 normalized tables** and **6 covering indexes** designed for sub-`10ms` dashboard read queries across `100+` repositories × `180+` daily snapshots (`18,000+` rows):
-
-- **Core Inventory & Sync State:** `repositories` (slug, category `service|library|cli|spec`, expected hosting, `etag_repo`, `etag_issues`, `last_sync_status`, `latest_score`, `latest_tier`), `sync_runs` (`scheduled|manual|cli`, status `running|completed|partial|failed|paused`, rate limit remaining).
-- **Compliance Snapshots & Evidence:** `repo_snapshots` (indexed by `(repo_id, captured_at DESC)`, storing overall + 4 category sub-scores, `ci_pass_rate_20`, advisory severity counts, `spdx_license`, `branch_protected`, `unlabeled_roadmap_issues`, `has_vercel_drift`, `worktree_state`) and `rule_evaluations` (indexed by `(snapshot_id, status)`, storing `rule_id`, `pillar`, `severity`, `status`, `weight`, `message`, `remediation_hint`).
-- **Domain Telemetry Tables:** `ci_workflow_runs` (`UNIQUE(repo_id, github_run_id)`), `security_advisories` (`UNIQUE(repo_id, alert_number)`), `four_pillar_audits` (`confirmed_layers`, `needed_layers`, `p1_summary`..`p4_summary`, `cells_json`), and `project_v2_items` (`UNIQUE(repo_id, item_id)`).
-- **Security & Audit Tables:** `operator_sessions` (SHA-256 hashed 32-byte token ID, `csrf_token`, `expires_at`) and `audit_events` (`actor`, `action`, `target_slug`, `outcome`, `occurred_at`).
-
-## System Data-Flow Diagram
-
-```mermaid
-flowchart TD
-    SCHED["In-Process Cron or Manual Sync"] -->|"Checks INGESTION_PAUSED"| RUNNER["Sync Runner (Bounded Concurrency = 3)"]
-    RUNNER -->|"ETag If-None-Match + Rate-Limit Guard"| GHAPI["GitHub REST & GraphQL Collectors"]
-    GHAPI -->|"docs / ci / security / deployment / projectv2"| EVAL["Deterministic Standards Evaluator"]
-    EXT["External 4-Pillar Audit Runner"] -->|"Bearer Token + Zod Validation"| IMP["Snapshot Importer (PortfolioSnapshotImportV1)"]
-    EVAL -->|"Atomic SQLite Transaction"| SQLITE["SQLite WAL (repo_snapshots & rule_evaluations)"]
-    IMP -->|"Upsert 4-Pillar & Worktree State"| SQLITE
-    SQLITE -->|"Sub-10ms Covering-Index Queries"| REST["Fastify REST & SSE Endpoints (/api/v1/*)"]
-    REST -->|"Session Cookie + CSRF Protected"| UI["React 19 Compliance Matrix & Repo Drilldown"]
-```
+1. **Zero GitHub Write Operations (`check-invariants.mjs`):** All GitHub API traffic in `apps/server/src/github/client.ts` is strictly `GET` (REST) and read-only `POST /graphql` queries. Write methods and coding-agent runners are disallowed by automated tests and invariant scripts.
+2. **Fail-Closed Boot (`loadAppEnv`):** When `AAA_ENV=production` or `NODE_ENV=production`, startup aborts immediately if `AAA_DEMO_MODE=true`, `AAA_SESSION_SECRET < 32 bytes`, `AAA_OPERATOR_PASSWORD_HASH` is absent, `AAA_TARGETS_PATH` is unset, or UID equals `0`.
+3. **SSRF Host Allowlisting:** GitHub collection validates hostnames against `api.github.com` plus explicit opt-in `AAA_ALLOWED_GITHUB_HOSTS` while blocking redirects to unauthorized hosts. Outbound webhooks validate targets via `assertSafeWebhookTarget` blocking loopback (`127.0.0.1`, `::1`, `localhost`), RFC1918 private networks, link-local metadata IPs (`169.254.0.0/16`), and unique-local IPv6 addresses.
+4. **CSRF & Session Hardening:** Operator sessions use `HttpOnly`, `SameSite=Strict`, Scrypt/Argon2id credential verification, rate-limited login lockout (`LoginRateLimiter`), and mandatory `X-CSRF-Token` headers on all state-changing `POST`/`PUT`/`PATCH`/`DELETE` routes.
